@@ -1,42 +1,83 @@
-CardioAI-Enhancing-Heart-Disease-Classification-with-Large-Language-Model-Assisted-Deep-Learning
+# CardioAI
 
-Team
+Research implementation accompanying **CardioAI: Improving Multi-Label ECG Classification through LLM-Guided Deep Learning Optimization**.
 
-Ranya Akram Basharif
+This release candidate contains the revised patient-disjoint classification experiments. It excludes raw ECG data, patient-level predictions, checkpoints, private clinical data and obsolete training scripts. It is research software, not a clinical diagnostic tool.
 
-Dalya Zaher Alali
+## Setup
 
-Yusra Khalid Waheed
+Use Python 3.10 or later and a CUDA-enabled PyTorch installation appropriate for your GPU. Install the required dependencies using `pip install -r requirements.txt`. The original experiments used GPU training; exact package versions other than Optuna have not been recovered. For fresh LLM search, install Ollama and run `ollama pull llama3`.
 
-Aia Al-Hawarnehova
+Download PTB-XL v1.0.3 from https://physionet.org/content/ptb-xl/1.0.3/ under its own data license. Set `PTBXL_ROOT` to the directory containing `ptbxl_database.csv`, `scp_statements.csv` and `records500`. On Windows Command Prompt: `set PTBXL_ROOT=C:\path\to\ptb-xl`. Run all commands from this repository root in a fresh working directory.
 
+## Preprocessing
 
+```sh
+python ptbxl_preprocessing_corrected.py
+python ptbxl_preprocessing_amplitude.py
+python ptbxl_preprocessing_train_standardized.py
+```
 
-Our project, CardioAI, is a hybrid deep learning model optimized with the LLM (LLaMA-3) that analyzes 12-lead ECG signals and classifies five heart diseases with state-of-the-art accuracy of 95.55% and an F1-score of 0.974. The model integrates CNNs to extract detailed waveform features, BiGRUs to capture temporal heartbeat patterns, and an additive attention mechanism to focus on the most diagnostically relevant segments.
+The first script creates reference manifests and filtered, per-record normalized intermediate files for all folds (including fold 10); these are not used for model training. The amplitude-preserving stage processes train/validation, then training-derived standardization fits only training data. Expected counts: 17,084 train, 2,146 validation, 2,158 test. Training uses folds 1-8; validation uses fold 9. Fold 10 is excluded from fitting and selection.
 
-To make the results interpretable and clinically useful, we also used a large language model to generate clear, doctor-style reports. We validated our system not only on benchmark datasets but also on real ECG data, confirming that the model performs reliably in real-world clinical settings.
+## Architectural ablation
 
-Clinical_local_ECG_Data_Exploration_And_Preprocessing.py
-Preprocesses clinical ECG data from Philips XML format using gentle filtering (0.05-100 Hz) to preserve diagnostic features. Outputs HDF5 files compatible with deep learning models.
+```sh
+python ptbxl_baseline_auroc.py
+python ptbxl_b6a_multiscale_residual.py
+python ptbxl_b6b_channel_attention.py
+python ptbxl_b6c_class_specific_attention.py
+```
 
-PTB-XL preprocessing.py
-Processes PTB-XL dataset (21k+ ECGs) with bandpass filtering, resampling to 500 Hz, class balancing via oversampling, and quality checks. Generates train/val/test splits in HDF5 format.
+## Reproduce recorded search configurations
 
-model-breakdown-with-LLM.py
-Compares 4 ECG classification architectures (CNN-only, GRU-only, CNN+GRU, CNN+GRU+Attention) on PTB-XL. Includes optional LLM-based hyperparameter optimization using Ollama/Llama 3.
+The recommended route for reproducing the published configurations is replay, rather than asking an LLM to generate them again. The aggregate recorded histories contain 20 LLM, 12 Bayesian and 13 random trials; the formal comparison uses the first 10 of each relevant method. Random trials are included because the original evaluation scripts depend on them.
 
-PTB-1DCNN+GRU.py
-Trains CNN-GRU-Attention model for multi-label ECG classification. Uses mixed precision training, class-weighted BCE loss, early stopping, and achieves F1-score >0.85 and accuracy -> 95.55 on PTB-XL.
+```sh
+python replay_trials.py --method llm
+python replay_trials.py --method bayesian
+python replay_trials.py --method random
+```
 
-XAI-ecg.py
-Generates explainable AI insights using Integrated Gradients and attention weights. Produces lead importance rankings, temporal attribution heatmaps, and automated clinical reports.
+Use `--resume` to continue interrupted replay. New checkpoints and metrics are generated locally. Results can differ with hardware and software versions.
 
-XAI_cardiologist.py
-Interactive demonstration tool for cardiologists. Step-by-step walkthrough showing original ECG → AI prediction → XAI explanation → clinical interpretation. Saves visualizations to demo_outputs/.
+For a fresh search (alternative to replay, not in the same results directory), the original LLM controller is `ptbxl_b7_llm_optimization_v1.py`; the refined controller is `ptbxl_b7_llm_optimization.py`. The original experiment used v1 for the first nine trials and resumed with v2 after nine completed trials, with a planned budget of 20 throughout. Fresh LLM proposals are not guaranteed to match the recorded configurations. Bayesian and random controllers are also included. The downstream historical evaluation scripts assume recorded trial identities and counts; do not use them unchanged for a new search.
 
-Model_Clinical_local_Validation.py
-Validates trained model on real-world clinical ECG data. Compares AI predictions with ground truth diagnosis, visualizes attention weights, and performs ST-segment analysis.
+## Validation and ensembles
 
-Ecg_Xai_Pipeline.py
-All-in-one XAI pipeline combining data loading, model inference, Integrated Gradients computation, attention analysis, and clinical report generation in a single executable script.
+```sh
+python ptbxl_b7_evaluate_metrics.py --trials 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+python ptbxl_e8a_evaluate.py --method random
+python ptbxl_e8a_evaluate.py --method bayesian
+python ptbxl_e7a_equal_ensemble.py
+python ptbxl_e7b_diversity_selection.py
+python ptbxl_e7cd_weighted_ensemble.py --budget 100
+python ptbxl_e8b_ensemble.py --budget 100
+python ptbxl_e9_reproducibility.py
+```
 
+The historical ensemble scripts exclude LLM trials 7, 10 and 19 because their original checkpoints duplicated earlier trials. The diagnostic script can check this on replayed checkpoints. If replay produces different weights, the historical exclusions and fixed trial identities must be understood as reproducing the original protocol, not a general-purpose selection algorithm.
+
+## Independent evaluation
+
+After completing all validation-based selection:
+
+```sh
+python ptbxl_e10_preprocess_test.py
+python ptbxl_e10_independent_evaluation.py --check-only
+python ptbxl_e10_independent_evaluation.py --evaluate
+```
+
+The check-only step freezes the selected configurations, checkpoint hashes, ensemble weights and thresholds. Do not modify the plan based on test performance. The evaluation script produces aggregate metrics and patient-cluster bootstrap intervals. Only load trusted locally generated checkpoints.
+
+## Reported results
+
+`reported_results/` contains aggregate original experiment histories and test metrics, not newly generated results. Reference test macro-AUROC 93.24%; optimized individual 93.29%; unrestricted ensemble 93.78%; two-million-budget ensemble 93.62% (macro-F1 76.44%).
+
+## Explainability and clinical reports
+
+The manuscript's clinical assessment and example explanations were obtained with the original model, not the revised ensemble. This package does not reproduce that assessment or the original LLM report generation; the original report-generation implementation is unavailable. The incomplete exploratory ensemble explainability experiment is not included. Do not interpret the classification code as reproducing the clinical assessment.
+
+## Release checks and license
+
+The original Apache 2.0 license is retained. Confirm author approval before publishing. The package has undergone static Python syntax checks only, not end-to-end training or evaluation. Original algorithms are retained; packaging changes include portable data paths, a recorded-configuration replay helper and documentation. Generated files are excluded through `.gitignore`.

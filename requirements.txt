@@ -1,0 +1,9 @@
+numpy
+pandas
+scipy
+scikit-learn
+h5py
+wfdb
+tqdm
+torch>=2.4
+optuna==4.8.0

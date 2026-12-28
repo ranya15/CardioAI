@@ -1,0 +1,37 @@
+data/
+processed/
+results/
+__pycache__/
+*.pyc
+*.h5
+*.hdf5
+*.pth
+*.pt
+*.ckpt
+*.npz
+*.npy
+.env
+.venv/
+.ipynb_checkpoints/
+*.log
+
+# Raw ECG datasets
+ptb-xl*/
+records100/
+records500/
+*.dat
+*.hea
+ptbxl_database.csv
+scp_statements.csv
+
+# Additional model files
+*.onnx
+*.safetensors
+*.pkl
+*.joblib
+
+# Temporary files
+*.zip
+*.tmp
+.DS_Store
+Thumbs.db
